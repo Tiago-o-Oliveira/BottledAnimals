@@ -1,5 +1,6 @@
 package com.ermans.bottledanimals.block.machine;
 
+import com.ermans.bottledanimals.integration.ThermalExpansionAugments;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.inventory.ISidedInventory;
 import net.minecraft.item.ItemStack;
@@ -11,6 +12,7 @@ public abstract class TileInventory extends TileReconfigurable implements ISided
 
     protected ItemStack[] inventory;
     protected int[] allSlot;
+    protected int[] machineSlots;
     protected InventoryHelper invHelper;
 
 
@@ -18,11 +20,15 @@ public abstract class TileInventory extends TileReconfigurable implements ISided
     public void initTile() {
         super.initTile();
         this.invHelper = new InventoryHelper(getNumInput(), getNumOutput());
-        this.inventory = new ItemStack[getNumInput() + getNumOutput()];
+        this.inventory = new ItemStack[getNumInput() + getNumOutput() + getNumExtraSlots()];
 
         this.allSlot = new int[this.inventory.length];
         for (int i = 0; i < allSlot.length; i++) {
             allSlot[i] = i;
+        }
+        this.machineSlots = new int[this.invHelper.getTotalSlotCount()];
+        for (int i = 0; i < machineSlots.length; i++) {
+            machineSlots[i] = i;
         }
     }
 
@@ -49,7 +55,7 @@ public abstract class TileInventory extends TileReconfigurable implements ISided
     public int[] getAccessibleSlotsFromSide(int side) {
         if (ForgeDirection.getOrientation(side).ordinal() == this.facing)
             return new int[]{};
-        return allSlot;
+        return machineSlots;
     }
 
 
@@ -84,6 +90,9 @@ public abstract class TileInventory extends TileReconfigurable implements ISided
 
     @Override
     public void setInventorySlotContents(int slot, ItemStack contents) {
+        if (isAugmentSlot(slot) && contents != null && contents.stackSize > 1) {
+            contents.stackSize = 1;
+        }
         this.inventory[slot] = contents;
     }
 
@@ -167,9 +176,81 @@ public abstract class TileInventory extends TileReconfigurable implements ISided
 
     abstract protected int getNumOutput();
 
+    protected int getNumExtraSlots() {
+        return 0;
+    }
+
     @Override
     public int getSizeInventory() {
-        return getNumInput() + getNumOutput();
+        return inventory.length;
+    }
+
+    public int getAugmentSlotCount() {
+        return 0;
+    }
+
+    public int getAugmentSlot(int index) {
+        return invHelper.getTotalSlotCount() + index;
+    }
+
+    public boolean isAugmentSlot(int slot) {
+        return slot >= invHelper.getTotalSlotCount() && slot < inventory.length;
+    }
+
+    protected boolean isAugmentStackValid(ItemStack stack) {
+        return false;
+    }
+
+    public boolean isAugmentValid(int slot, ItemStack stack) {
+        if (!isAugmentSlot(slot) || !ThermalExpansionAugments.isAugment(stack) || !isAugmentStackValid(stack)) {
+            return false;
+        }
+        for (int i = 0; i < getAugmentSlotCount(); i++) {
+            ItemStack installed = inventory[getAugmentSlot(i)];
+            if (installed != null && installed.getItemDamage() == stack.getItemDamage()
+                    && !ThermalExpansionAugments.isAutomationAugment(installed.getItemDamage())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public boolean hasAugment(int metadata) {
+        for (int i = 0; i < getAugmentSlotCount(); i++) {
+            ItemStack augment = inventory[getAugmentSlot(i)];
+            if (augment != null && augment.getItemDamage() == metadata && ThermalExpansionAugments.isAugment(augment)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean hasAugmentChain(int metadata) {
+        switch (metadata) {
+            case ThermalExpansionAugments.OVERCLOCKED_MODULAR_GEARBOX:
+                return hasAugment(ThermalExpansionAugments.SECONDARY_RECEPTION_COIL)
+                        && hasAugment(ThermalExpansionAugments.OVERCLOCKED_MODULAR_GEARBOX);
+            case ThermalExpansionAugments.SPACE_TIME_FLUX_UNIFIER:
+                return hasAugment(ThermalExpansionAugments.SECONDARY_RECEPTION_COIL)
+                        && hasAugment(ThermalExpansionAugments.OVERCLOCKED_MODULAR_GEARBOX)
+                        && hasAugment(ThermalExpansionAugments.SPACE_TIME_FLUX_UNIFIER);
+            case ThermalExpansionAugments.FLUX_LINKAGE_OPTIMIZATION:
+                return hasAugment(ThermalExpansionAugments.SECONDARY_GEARBOX)
+                        && hasAugment(ThermalExpansionAugments.FLUX_LINKAGE_OPTIMIZATION);
+            case ThermalExpansionAugments.CRYOCOIL_REGULATOR:
+                return hasAugment(ThermalExpansionAugments.SECONDARY_GEARBOX)
+                        && hasAugment(ThermalExpansionAugments.FLUX_LINKAGE_OPTIMIZATION)
+                        && hasAugment(ThermalExpansionAugments.CRYOCOIL_REGULATOR);
+            case ThermalExpansionAugments.FLUX_MODULATION_BOOSTER:
+                return hasAugment(ThermalExpansionAugments.SECONDARY_TRANSMISSION_COIL)
+                        && hasAugment(ThermalExpansionAugments.FLUX_MODULATION_BOOSTER);
+            case ThermalExpansionAugments.CRYOCOIL_FLUX_AMPLIFIER:
+                return hasAugment(ThermalExpansionAugments.SECONDARY_TRANSMISSION_COIL)
+                        && hasAugment(ThermalExpansionAugments.FLUX_MODULATION_BOOSTER)
+                        && hasAugment(ThermalExpansionAugments.CRYOCOIL_FLUX_AMPLIFIER);
+            default:
+                return hasAugment(metadata);
+        }
     }
 
     //Don't mess with inventory or Itemstack here

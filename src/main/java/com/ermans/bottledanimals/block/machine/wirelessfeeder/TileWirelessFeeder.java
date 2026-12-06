@@ -88,7 +88,7 @@ public class TileWirelessFeeder extends TileFluidTank {
                         if (!fed && (mode != Mode.FEED)) {
                             boolean doHeal = mode != Mode.BOTH || entityplayer.getFoodStats().getFoodLevel() == 20;
 
-                            for (int i = 0; doHeal && (i < 4) && (entityplayer.getHealth() < 20); i++) {
+                            for (int i = 0; doHeal && (i < 4) && (entityplayer.getHealth() < entityplayer.getMaxHealth()); i++) {
                                 if ((this.tank.getFluidAmount() < COST_FOR_HEAL) || (getEnergyStored(null) < RF_FOR_HEAL)) {
                                     break;
                                 }
@@ -106,7 +106,9 @@ public class TileWirelessFeeder extends TileFluidTank {
 
 
     private boolean enoughResourceToOperate() {
-        return !(this.tank.getFluidAmount() < COST_FOR_HEAL || getEnergyStored(null) < COST_FOR_HEAL);
+        int fluidCost = mode == Mode.FEED ? COST_FOR_FOOD : COST_FOR_HEAL;
+        int energyCost = mode == Mode.FEED ? RF_FOR_FOOD : RF_FOR_HEAL;
+        return this.tank.getFluidAmount() >= fluidCost && getEnergyStored(null) >= energyCost;
     }
 
     @Override
@@ -157,7 +159,7 @@ public class TileWirelessFeeder extends TileFluidTank {
     }
 
     public void setMode(Mode mode) {
-        if (this.mode != mode) {
+        if (mode != null && this.mode != mode) {
             this.mode = mode;
             if (worldObj.isRemote) {
                 PacketHandler.INSTANCE.sendToServer(new MessageWirelessFeederButton(this, mode.ordinal()));
@@ -170,7 +172,7 @@ public class TileWirelessFeeder extends TileFluidTank {
 
     @Override
     public boolean canFill(ForgeDirection from, Fluid fluid) {
-        return DF_VALID_SIDE[from.ordinal()][facing] && fluid != null;
+        return DF_VALID_SIDE[from.ordinal()][facing] && fluid == fluidTile;
     }
 
     @Override
@@ -206,6 +208,16 @@ public class TileWirelessFeeder extends TileFluidTank {
     }
 
     @Override
+    protected int getNumExtraSlots() {
+        return 0;
+    }
+
+    @Override
+    public int getAugmentSlotCount() {
+        return 0;
+    }
+
+    @Override
     public boolean isItemValidForSlot(int slot, ItemStack itemStack) {
         return false;
     }
@@ -220,19 +232,23 @@ public class TileWirelessFeeder extends TileFluidTank {
     @Override
     public void readFromNBT(NBTTagCompound nbtTagCompound) {
         super.readFromNBT(nbtTagCompound);
-        this.mode = Mode.values()[nbtTagCompound.getByte("mode")];
+        this.mode = getMode(nbtTagCompound.getByte("mode"));
     }
 
     @Override
     public void fromBytes(ByteBuf buf) {
         super.fromBytes(buf);
-        this.mode = Mode.values()[buf.readByte()];
+        this.mode = getMode(buf.readByte());
     }
 
     @Override
     public void toBytes(ByteBuf buf) {
         super.toBytes(buf);
         buf.writeByte(this.mode.ordinal());
+    }
+
+    private Mode getMode(int ordinal) {
+        return ordinal >= 0 && ordinal < Mode.values().length ? Mode.values()[ordinal] : Mode.BOTH;
     }
 
 }

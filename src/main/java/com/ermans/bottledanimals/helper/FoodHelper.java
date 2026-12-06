@@ -141,6 +141,7 @@ public class FoodHelper {
         if (stack.getHasSubtypes()) {
             foodValue = calculateFoodValue(stack);
             foodValues.put(key, foodValue);
+            return foodValue;
         }
         return 0;
     }

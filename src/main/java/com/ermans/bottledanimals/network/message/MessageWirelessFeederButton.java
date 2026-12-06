@@ -2,10 +2,12 @@ package com.ermans.bottledanimals.network.message;
 
 
 import com.ermans.bottledanimals.block.machine.wirelessfeeder.TileWirelessFeeder;
+import com.ermans.bottledanimals.block.machine.ContainerTile;
 import cpw.mods.fml.common.network.simpleimpl.IMessage;
 import cpw.mods.fml.common.network.simpleimpl.IMessageHandler;
 import cpw.mods.fml.common.network.simpleimpl.MessageContext;
 import io.netty.buffer.ByteBuf;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.tileentity.TileEntity;
 
 public class MessageWirelessFeederButton implements IMessage {
@@ -43,12 +45,20 @@ public class MessageWirelessFeederButton implements IMessage {
     public static class Handler implements IMessageHandler<MessageWirelessFeederButton, IMessage> {
         @Override
         public IMessage onMessage(MessageWirelessFeederButton message, MessageContext ctx) {
-            TileEntity entity = ctx.getServerHandler().playerEntity.worldObj.getTileEntity(message.x, message.y, message.z);
-            if (entity == null || !(entity instanceof TileWirelessFeeder)) {
+            EntityPlayerMP player = ctx.getServerHandler().playerEntity;
+            TileWirelessFeeder.Mode[] modes = TileWirelessFeeder.Mode.values();
+            if (message.buttonClicked < 0 || message.buttonClicked >= modes.length) {
                 return null;
             }
-            ((TileWirelessFeeder) entity).setMode(TileWirelessFeeder.Mode.values()[message.buttonClicked]);
 
+            TileEntity entity = player.worldObj.getTileEntity(message.x, message.y, message.z);
+            if (!(entity instanceof TileWirelessFeeder)
+                    || !(player.openContainer instanceof ContainerTile)
+                    || ((ContainerTile) player.openContainer).baseTile != entity
+                    || !((TileWirelessFeeder) entity).canPlayerAccess(player)) {
+                return null;
+            }
+            ((TileWirelessFeeder) entity).setMode(modes[message.buttonClicked]);
             return null;
         }
     }

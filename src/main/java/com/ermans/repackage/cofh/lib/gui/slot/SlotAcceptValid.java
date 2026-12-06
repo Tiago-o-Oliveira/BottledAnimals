@@ -24,7 +24,7 @@ public class SlotAcceptValid extends Slot {
     @Override
     public boolean isItemValid(ItemStack stack) {
 
-        return stack != null && this.inventory.isItemValidForSlot(this.slotNumber - slotCountOffset, stack);
+        return stack != null && this.inventory.isItemValidForSlot(getSlotIndex(), stack);
     }
 
 }

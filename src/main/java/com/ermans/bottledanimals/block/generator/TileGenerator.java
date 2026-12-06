@@ -5,16 +5,20 @@ import com.ermans.api.IEnergyInfoProvider;
 import com.ermans.bottledanimals.helper.BlockPos;
 import com.ermans.bottledanimals.helper.BlockPosHelper;
 import com.ermans.bottledanimals.helper.TargetPointHelper;
+import com.ermans.bottledanimals.integration.ThermalExpansionAugments;
 import com.ermans.bottledanimals.network.PacketHandler;
 import com.ermans.bottledanimals.network.message.MessageTile;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import io.netty.buffer.ByteBuf;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraftforge.common.util.ForgeDirection;
 
 public abstract class TileGenerator extends TileEnergyProvider implements IEnergyInfoProvider {
+
+    private static final int AUGMENT_SLOTS = 4;
 
     protected int remaining;
     protected int totalFuel;
@@ -42,6 +46,45 @@ public abstract class TileGenerator extends TileEnergyProvider implements IEnerg
     }
 
     @Override
+    protected int getNumExtraSlots() {
+        return AUGMENT_SLOTS;
+    }
+
+    @Override
+    public int getAugmentSlotCount() {
+        return AUGMENT_SLOTS;
+    }
+
+    @Override
+    protected boolean isAugmentStackValid(ItemStack stack) {
+        return ThermalExpansionAugments.isDynamoAugment(stack);
+    }
+
+    @Override
+    public int[] getAccessibleSlotsFromSide(int side) {
+        if (side == facing && hasAugment(ThermalExpansionAugments.TRANSMISSION_COIL_DUCTING)) {
+            return machineSlots;
+        }
+        return super.getAccessibleSlotsFromSide(side);
+    }
+
+    @Override
+    public boolean canInsertItem(int slot, ItemStack itemStack, int side) {
+        if (side == facing && hasAugment(ThermalExpansionAugments.TRANSMISSION_COIL_DUCTING)) {
+            return invHelper.isInput(slot) && isItemValidForSlot(slot, itemStack);
+        }
+        return super.canInsertItem(slot, itemStack, side);
+    }
+
+    @Override
+    public boolean canExtractItem(int slot, ItemStack itemStack, int side) {
+        if (side == facing && hasAugment(ThermalExpansionAugments.TRANSMISSION_COIL_DUCTING)) {
+            return invHelper.isOutput(slot);
+        }
+        return super.canExtractItem(slot, itemStack, side);
+    }
+
+    @Override
     public void updateEntity() {
         super.updateEntity();
 
@@ -55,7 +98,8 @@ public abstract class TileGenerator extends TileEnergyProvider implements IEnerg
 
             if (remaining > 0) {
 
-                int energyGenerated = maxRF;
+                int outputRate = maxRF * getOutputMultiplier();
+                int energyGenerated = outputRate;
 
                 if (lastEnergyOut == 0) {
                     if (isStorageHalfFull()) {
@@ -91,9 +135,33 @@ public abstract class TileGenerator extends TileEnergyProvider implements IEnerg
                     }
                 }
 
-                energyGenerated = Math.min(energyGenerated, remaining);
-                remaining -= energyGenerated;
-                modifyEnergyStored(energyGenerated);
+                if (isStorageFull()) {
+                    energyGenerated = hasExcitationFieldLimiter() ? 0 : Math.max(1, outputRate / 10);
+                }
+
+                if (energyGenerated > 0) {
+                    int generated = Math.min(energyGenerated, remaining);
+                    float penalty = getOutputEfficiencyPenalty();
+                    if (penalty > 0F) {
+                        int maxGenerated = (int) Math.floor(remaining * (1F - penalty));
+                        if (generated > maxGenerated) {
+                            generated = maxGenerated;
+                        }
+                        if (generated <= 0) {
+                            generated = 1;
+                        }
+                        int consumed = (int) Math.ceil(generated / (1F - penalty));
+                        if (consumed > remaining) {
+                            consumed = remaining;
+                        }
+                        remaining -= Math.max(1, Math.min(consumed, remaining));
+                    } else {
+                        remaining -= generated;
+                    }
+                    if (generated > 0) {
+                        modifyEnergyStored(generated);
+                    }
+                }
 
                 if (remaining <= 0) {
                     isActive = false;
@@ -105,7 +173,8 @@ public abstract class TileGenerator extends TileEnergyProvider implements IEnerg
             if (remaining <= 0) {
                 if (hasPassedRedstoneTest()) {
                     if (!isStorageFull() && canStart()) {
-                        remaining = totalFuel = startProcess();
+                        int baseFuel = startProcess();
+                        remaining = totalFuel = Math.max(1, (int) (baseFuel * (1F + getFuelEfficiencyBonus())));
                         sendUpdate = true;
                         isActive = true;
                     }
@@ -119,17 +188,19 @@ public abstract class TileGenerator extends TileEnergyProvider implements IEnerg
             }
 
 
+            int outputCap = maxRF * getOutputMultiplier();
+            storage.setMaxExtract(outputCap);
             lastEnergyOut = 0;
             if (hasPassedRedstoneTest() && !isStorageEmpty()) {
 
-                for (int i = 0; !isStorageEmpty() && lastEnergyOut < maxRF && i < ForgeDirection.VALID_DIRECTIONS.length; i++) {
+                for (int i = 0; !isStorageEmpty() && lastEnergyOut < outputCap && i < ForgeDirection.VALID_DIRECTIONS.length; i++) {
                     ForgeDirection fd = ForgeDirection.VALID_DIRECTIONS[i];
                     if (canConnectEnergy(fd)) {
                         BlockPos bp = BlockPosHelper.getBlockAdjacent(xCoord, yCoord, zCoord, fd);
                         if (bp != null) {
                             TileEntity tile = worldObj.getTileEntity(bp.x, bp.y, bp.z);
                             if (tile instanceof IEnergyReceiver) {
-                                int energy = ((IEnergyReceiver) tile).receiveEnergy(fd, extractEnergy(fd, Math.min(maxRF, maxRF - lastEnergyOut), true), false);
+                                int energy = ((IEnergyReceiver) tile).receiveEnergy(fd, extractEnergy(fd, Math.min(outputCap, outputCap - lastEnergyOut), true), false);
                                 lastEnergyOut += extractEnergy(fd, energy, false);
                             }
                         }
@@ -175,6 +246,50 @@ public abstract class TileGenerator extends TileEnergyProvider implements IEnerg
         return getEnergyStored(null) <= 0;
     }
 
+    private int getOutputMultiplier() {
+        if (hasAugmentChain(ThermalExpansionAugments.CRYOCOIL_FLUX_AMPLIFIER)) {
+            return 8;
+        }
+        if (hasAugmentChain(ThermalExpansionAugments.FLUX_MODULATION_BOOSTER)) {
+            return 4;
+        }
+        if (hasAugment(ThermalExpansionAugments.SECONDARY_TRANSMISSION_COIL)) {
+            return 2;
+        }
+        return 1;
+    }
+
+    private float getOutputEfficiencyPenalty() {
+        if (hasAugmentChain(ThermalExpansionAugments.CRYOCOIL_FLUX_AMPLIFIER)) {
+            return 0.30F;
+        }
+        if (hasAugmentChain(ThermalExpansionAugments.FLUX_MODULATION_BOOSTER)) {
+            return 0.25F;
+        }
+        if (hasAugment(ThermalExpansionAugments.SECONDARY_TRANSMISSION_COIL)) {
+            return 0.15F;
+        }
+        return 0F;
+    }
+
+    private float getFuelEfficiencyBonus() {
+        if (hasAugmentChain(ThermalExpansionAugments.CRYOCOIL_REGULATOR)) {
+            return 0.85F;
+        }
+        if (hasAugmentChain(ThermalExpansionAugments.FLUX_LINKAGE_OPTIMIZATION)) {
+            return 0.35F;
+        }
+        if (hasAugment(ThermalExpansionAugments.SECONDARY_GEARBOX)) {
+            return 0.10F;
+        }
+        return 0F;
+    }
+
+    private boolean hasExcitationFieldLimiter() {
+        return hasAugment(ThermalExpansionAugments.EXCITATION_FIELD_LIMITER)
+                && hasAugment(ThermalExpansionAugments.REDSTONE_CIRCUIT);
+    }
+
     abstract protected boolean canStart();
 
     //Return the fuelValue
@@ -203,7 +318,7 @@ public abstract class TileGenerator extends TileEnergyProvider implements IEnerg
 
     @Override
     public int getInfoMaxEnergyPerTick() {
-        return storage.getMaxExtract();
+        return maxRF * getOutputMultiplier();
     }
 
     @Override

@@ -101,7 +101,9 @@ public abstract class TileBottledAnimals extends TileBase implements IRedstoneCo
         super.readFromNBT(nbtTagCompound);
         this.facing = nbtTagCompound.getByte("facing");
         this.tileName = nbtTagCompound.getString("tileName");
-        this.rsControlMode = ControlMode.values()[nbtTagCompound.getByte("rsControlMode")];
+        int controlMode = nbtTagCompound.getByte("rsControlMode");
+        this.rsControlMode = controlMode >= 0 && controlMode < ControlMode.values().length
+                ? ControlMode.values()[controlMode] : ControlMode.DISABLED;
         this.isRedstonePowered = nbtTagCompound.getBoolean("isRedstonePowered");
     }
 

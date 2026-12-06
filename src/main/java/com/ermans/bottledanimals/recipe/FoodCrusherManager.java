@@ -11,13 +11,11 @@ import net.minecraft.item.ItemStack;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Random;
 
 public class FoodCrusherManager {
 
     public static final FoodCrusherManager INSTANCE = new FoodCrusherManager();
     private final Map<String, FoodCrusherRecipe> mapRecipes;
-    private Random random = new Random();
 
     public FoodCrusherManager() {
         this.mapRecipes = new HashMap<String, FoodCrusherRecipe>();
@@ -43,7 +41,7 @@ public class FoodCrusherManager {
         inputCopy.stackSize = 1;
 
         FoodCrusherRecipe crusherRecipe = new FoodCrusherRecipe(inputCopy, (int) (foodValue * 100));
-        crusherRecipe.setRecipeTime(200).setCode(random.nextInt());
+        crusherRecipe.setRecipeTime(200).setCode(generateKey(inputCopy).hashCode());
         addRecipe(crusherRecipe);
         return crusherRecipe;
     }

@@ -3,10 +3,12 @@ package com.ermans.bottledanimals.network.message;
 
 import cofh.api.tileentity.IRedstoneControl;
 import com.ermans.bottledanimals.block.TileBottledAnimals;
+import com.ermans.bottledanimals.block.machine.ContainerTile;
 import cpw.mods.fml.common.network.simpleimpl.IMessage;
 import cpw.mods.fml.common.network.simpleimpl.IMessageHandler;
 import cpw.mods.fml.common.network.simpleimpl.MessageContext;
 import io.netty.buffer.ByteBuf;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.tileentity.TileEntity;
 
 public class MessageRedstoneButton implements IMessage{
@@ -44,11 +46,20 @@ public class MessageRedstoneButton implements IMessage{
     public static class Handler implements IMessageHandler<MessageRedstoneButton, IMessage> {
         @Override
         public IMessage onMessage(MessageRedstoneButton message, MessageContext ctx) {
-            TileEntity entity = ctx.getServerHandler().playerEntity.worldObj.getTileEntity(message.x, message.y, message.z);
-            if (entity == null || !(entity instanceof TileBottledAnimals)) {
+            EntityPlayerMP player = ctx.getServerHandler().playerEntity;
+            IRedstoneControl.ControlMode[] modes = IRedstoneControl.ControlMode.values();
+            if (message.state < 0 || message.state >= modes.length) {
                 return null;
             }
-            ((TileBottledAnimals) entity).setControl(IRedstoneControl.ControlMode.values()[message.state]);
+
+            TileEntity entity = player.worldObj.getTileEntity(message.x, message.y, message.z);
+            if (!(entity instanceof TileBottledAnimals)
+                    || !(player.openContainer instanceof ContainerTile)
+                    || ((ContainerTile) player.openContainer).baseTile != entity
+                    || !((TileBottledAnimals) entity).canPlayerAccess(player)) {
+                return null;
+            }
+            ((TileBottledAnimals) entity).setControl(modes[message.state]);
             return null;
         }
     }

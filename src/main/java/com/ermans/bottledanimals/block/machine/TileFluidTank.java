@@ -11,6 +11,7 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.*;
 
@@ -58,8 +59,33 @@ public abstract class TileFluidTank extends TileMachine implements IFluidHandler
         }
     }
 
-    private void markDirtyFluid() {
+    protected void markDirtyFluid() {
         doSync = true;
+    }
+
+    @Override
+    protected void autoOutputFluids() {
+        if (isTankEmpty()) {
+            return;
+        }
+        for (ForgeDirection direction : ForgeDirection.VALID_DIRECTIONS) {
+            if (direction.ordinal() == facing) {
+                continue;
+            }
+            TileEntity tile = worldObj.getTileEntity(xCoord + direction.offsetX, yCoord + direction.offsetY, zCoord + direction.offsetZ);
+            if (!(tile instanceof IFluidHandler)) {
+                continue;
+            }
+            FluidStack available = tank.drain(500, false);
+            if (available == null || available.amount <= 0) {
+                return;
+            }
+            int accepted = ((IFluidHandler) tile).fill(direction.getOpposite(), available, true);
+            if (accepted > 0) {
+                tank.drain(accepted, true);
+                markDirtyFluid();
+            }
+        }
     }
 
     public String getFluidName() {

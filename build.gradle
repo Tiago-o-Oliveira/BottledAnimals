@@ -1,9 +1,9 @@
 buildscript {
     repositories {
-        mavenCentral()
+        maven { url = "https://repo1.maven.org/maven2/" }
         maven {
             name = "forge"
-            url = "http://files.minecraftforge.net/maven"
+            url = "https://maven.minecraftforge.net/"
         }
         maven {
             name = "sonatype"
@@ -26,8 +26,14 @@ minecraft {
     runDir = "eclipse/assets"
 }
 
+// ForgeGradle 1.2 still points at the retired HTTP Minecraft download endpoint.
+downloadClient.url = new net.minecraftforge.gradle.delayed.DelayedString(project,
+        "https://launcher.mojang.com/v1/objects/e80d9b3bf5085002218d4be59e668bac718abbc6/client.jar")
+downloadServer.url = new net.minecraftforge.gradle.delayed.DelayedString(project,
+        "https://launcher.mojang.com/v1/objects/952438ac4e01b4d115c5fc38f891710c4941df29/server.jar")
+
 repositories {
-    maven { url = "http://chickenbones.net/maven/" }
+    maven { url = "https://chickenbones.net/maven/" }
 }
 
 dependencies {

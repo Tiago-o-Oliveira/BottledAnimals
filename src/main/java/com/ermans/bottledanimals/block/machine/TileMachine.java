@@ -5,14 +5,21 @@ import com.ermans.bottledanimals.helper.TargetPointHelper;
 import com.ermans.bottledanimals.network.PacketHandler;
 import com.ermans.bottledanimals.network.message.MessageTile;
 import com.ermans.bottledanimals.recipe.IRecipe;
+import com.ermans.bottledanimals.integration.ThermalExpansionAugments;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import io.netty.buffer.ByteBuf;
+import net.minecraft.inventory.IInventory;
+import net.minecraft.inventory.ISidedInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraftforge.common.util.ForgeDirection;
 
 public abstract class TileMachine extends TilePowered implements IMachineInfo {
 
+    private static final int AUGMENT_SLOTS = 3;
+    private static final int AUTOMATION_TRANSFER_LIMIT = 8;
 
     protected byte powerMult;
     //greater timeMult, lesser the operation total time
@@ -55,7 +62,7 @@ public abstract class TileMachine extends TilePowered implements IMachineInfo {
                         sendUpdate = true;
                     }
                     this.modifyEnergyStored(-1 * calculateEnergy());
-                    remaining -= timeMult;
+                    remaining -= getSpeedMultiplier();
                 }
 
                 if (remaining <= 0 && canStillProcess(this.recipeCode)) {
@@ -77,6 +84,14 @@ public abstract class TileMachine extends TilePowered implements IMachineInfo {
                         sendUpdate = true;
                     }
                 }
+            }
+
+            if (hasAugment(ThermalExpansionAugments.SERVO_MECHANISM) && checkTick(8)) {
+                autoOutputItems();
+                autoOutputFluids();
+            }
+            if (hasAugment(ThermalExpansionAugments.HOPPER_APPARATUS) && checkTick(8)) {
+                autoInputItems();
             }
 
             //If there is a update or each 4 tick, sync the machine
@@ -121,11 +136,219 @@ public abstract class TileMachine extends TilePowered implements IMachineInfo {
     }
 
     protected int getTotalOperationEnergy() {
-        return operationTime * RFTick;
+        return ((operationTime + getSpeedMultiplier() - 1) / getSpeedMultiplier()) * calculateEnergy();
     }
 
     private int calculateEnergy() {
-        return RFTick * powerMult;
+        return RFTick * powerMult * getAugmentEnergyMultiplier();
+    }
+
+    private int getSpeedMultiplier() {
+        return timeMult * getAugmentSpeedMultiplier();
+    }
+
+    // TE4 speed augments are a tier chain; only the highest fully-chained tier applies.
+    private int getAugmentSpeedMultiplier() {
+        if (hasAugmentChain(ThermalExpansionAugments.SPACE_TIME_FLUX_UNIFIER)) {
+            return 8;
+        }
+        if (hasAugmentChain(ThermalExpansionAugments.OVERCLOCKED_MODULAR_GEARBOX)) {
+            return 4;
+        }
+        if (hasAugment(ThermalExpansionAugments.SECONDARY_RECEPTION_COIL)) {
+            return 2;
+        }
+        return 1;
+    }
+
+    private int getAugmentEnergyMultiplier() {
+        if (hasAugmentChain(ThermalExpansionAugments.SPACE_TIME_FLUX_UNIFIER)) {
+            return 20;
+        }
+        if (hasAugmentChain(ThermalExpansionAugments.OVERCLOCKED_MODULAR_GEARBOX)) {
+            return 8;
+        }
+        if (hasAugment(ThermalExpansionAugments.SECONDARY_RECEPTION_COIL)) {
+            return 3;
+        }
+        return 1;
+    }
+
+    @Override
+    protected int getNumExtraSlots() {
+        return AUGMENT_SLOTS;
+    }
+
+    @Override
+    public int getAugmentSlotCount() {
+        return AUGMENT_SLOTS;
+    }
+
+    @Override
+    protected boolean isAugmentStackValid(ItemStack stack) {
+        return ThermalExpansionAugments.isMachineAugment(stack);
+    }
+
+    protected void autoOutputFluids() {
+    }
+
+    private void autoOutputItems() {
+        int budget = AUTOMATION_TRANSFER_LIMIT;
+        for (int slot = 0; slot < invHelper.getTotalSlotCount() && budget > 0; slot++) {
+            if (!invHelper.isOutput(slot)) {
+                continue;
+            }
+            for (ForgeDirection direction : ForgeDirection.VALID_DIRECTIONS) {
+                if (budget <= 0 || inventory[slot] == null) {
+                    break;
+                }
+                if (direction.ordinal() == facing) {
+                    continue;
+                }
+                TileEntity tile = getAdjacentTile(direction);
+                if (!(tile instanceof IInventory) || tile == this) {
+                    continue;
+                }
+                budget -= pushIntoInventory(slot, (IInventory) tile, direction, budget);
+            }
+        }
+    }
+
+    private int pushIntoInventory(int sourceSlot, IInventory target, ForgeDirection direction, int budget) {
+        int moved = 0;
+        int targetSide = direction.getOpposite().ordinal();
+        for (int targetSlot : getAccessibleSlots(target, targetSide)) {
+            ItemStack source = inventory[sourceSlot];
+            if (source == null || budget <= 0) {
+                break;
+            }
+            if (target instanceof ISidedInventory && !((ISidedInventory) target).canInsertItem(targetSlot, source, targetSide)) {
+                continue;
+            }
+            if (!target.isItemValidForSlot(targetSlot, source)) {
+                continue;
+            }
+            int maxStack = Math.min(source.getMaxStackSize(), target.getInventoryStackLimit());
+            ItemStack existing = target.getStackInSlot(targetSlot);
+            if (existing == null) {
+                int amount = Math.min(source.stackSize, Math.min(maxStack, budget));
+                if (amount <= 0) {
+                    continue;
+                }
+                ItemStack copy = source.copy();
+                copy.stackSize = amount;
+                target.setInventorySlotContents(targetSlot, copy);
+                decrStackSize(sourceSlot, amount);
+                moved += amount;
+                budget -= amount;
+            } else if (existing.isItemEqual(source) && ItemStack.areItemStackTagsEqual(existing, source)) {
+                int amount = Math.min(source.stackSize, Math.min(maxStack - existing.stackSize, budget));
+                if (amount <= 0) {
+                    continue;
+                }
+                existing.stackSize += amount;
+                decrStackSize(sourceSlot, amount);
+                target.markDirty();
+                moved += amount;
+                budget -= amount;
+            }
+        }
+        if (moved > 0) {
+            markDirty();
+        }
+        return moved;
+    }
+
+    private void autoInputItems() {
+        int budget = AUTOMATION_TRANSFER_LIMIT;
+        for (ForgeDirection direction : ForgeDirection.VALID_DIRECTIONS) {
+            if (budget <= 0) {
+                return;
+            }
+            if (direction.ordinal() == facing) {
+                continue;
+            }
+            TileEntity tile = getAdjacentTile(direction);
+            if (!(tile instanceof IInventory) || tile == this) {
+                continue;
+            }
+            budget -= pullFromInventory((IInventory) tile, direction, budget);
+        }
+    }
+
+    private int pullFromInventory(IInventory source, ForgeDirection direction, int budget) {
+        int moved = 0;
+        int sourceSide = direction.getOpposite().ordinal();
+        for (int sourceSlot : getAccessibleSlots(source, sourceSide)) {
+            ItemStack stack = source.getStackInSlot(sourceSlot);
+            if (stack == null || budget <= 0) {
+                continue;
+            }
+            if (source instanceof ISidedInventory && !((ISidedInventory) source).canExtractItem(sourceSlot, stack, sourceSide)) {
+                continue;
+            }
+            int targetSlot = findInputSlotFor(stack);
+            if (targetSlot < 0) {
+                continue;
+            }
+            int maxStack = Math.min(stack.getMaxStackSize(), getInventoryStackLimit());
+            ItemStack existing = inventory[targetSlot];
+            int space = existing == null ? maxStack : maxStack - existing.stackSize;
+            int amount = Math.min(stack.stackSize, Math.min(space, budget));
+            if (amount <= 0) {
+                continue;
+            }
+            if (existing == null) {
+                ItemStack copy = stack.copy();
+                copy.stackSize = amount;
+                setInventorySlotContents(targetSlot, copy);
+            } else {
+                existing.stackSize += amount;
+                markDirty();
+            }
+            source.decrStackSize(sourceSlot, amount);
+            moved += amount;
+            budget -= amount;
+        }
+        if (moved > 0) {
+            source.markDirty();
+            markDirty();
+        }
+        return moved;
+    }
+
+    private int findInputSlotFor(ItemStack stack) {
+        for (int slot = 0; slot < invHelper.getInputCount(); slot++) {
+            if (!isItemValidForSlot(slot, stack)) {
+                continue;
+            }
+            ItemStack existing = inventory[slot];
+            int maxStack = Math.min(stack.getMaxStackSize(), getInventoryStackLimit());
+            if (existing == null) {
+                return slot;
+            }
+            if (existing.isItemEqual(stack) && ItemStack.areItemStackTagsEqual(existing, stack)
+                    && existing.stackSize < maxStack) {
+                return slot;
+            }
+        }
+        return -1;
+    }
+
+    private int[] getAccessibleSlots(IInventory inventory, int side) {
+        if (inventory instanceof ISidedInventory) {
+            int[] slots = ((ISidedInventory) inventory).getAccessibleSlotsFromSide(side);
+            return slots == null ? new int[0] : slots;
+        }
+        int[] slots = new int[inventory.getSizeInventory()];
+        for (int i = 0; i < slots.length; i++) {
+            slots[i] = i;
+        }
+        return slots;
+    }
+
+    private TileEntity getAdjacentTile(ForgeDirection direction) {
+        return worldObj.getTileEntity(xCoord + direction.offsetX, yCoord + direction.offsetY, zCoord + direction.offsetZ);
     }
 
     @SideOnly(Side.CLIENT)
@@ -240,5 +463,3 @@ public abstract class TileMachine extends TilePowered implements IMachineInfo {
         buf.writeInt(this.recipeCode);
     }
 }
-
-

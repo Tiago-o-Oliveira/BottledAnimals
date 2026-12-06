@@ -91,13 +91,13 @@ public class TileFoodCrusher extends TileFluidTank {
         return recipe != null && recipe.getCode() == recipeCode;
     }
 
-    private int getFoodValue(ItemStack itemStack) {
-        return (int) (FoodHelper.getFoodValue(itemStack) * 100);
-    }
-
     @Override
     protected void finishProcess() {
-        modifyFluidAmount(fluidTile, getFoodValue(inventory[input]));
+        FoodCrusherManager.FoodCrusherRecipe recipe = recManager.getRecipeIfValid(inventory[input]);
+        if (recipe == null || recipe.getCode() != recipeCode) {
+            return;
+        }
+        modifyFluidAmount(fluidTile, recipe.getFoodAmount());
 
         if (inventory[input].getItem().hasContainerItem(inventory[input])) {
             increaseStackSize(foodContainer, new ItemStack(inventory[input].getItem().getContainerItem()));

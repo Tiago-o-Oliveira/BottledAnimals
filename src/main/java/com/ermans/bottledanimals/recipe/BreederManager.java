@@ -96,11 +96,11 @@ public class BreederManager {
             }
 
             if (mode == 1) {
-                if (this.input1.stackSize < input1.stackSize || this.input2.stackSize < input2.stackSize) {
+                if (input1.stackSize < this.input1.stackSize || input2.stackSize < this.input2.stackSize) {
                     return false;
                 }
             } else if (mode == 2) {
-                if (this.input1.stackSize < input2.stackSize || this.input2.stackSize < input1.stackSize) {
+                if (input2.stackSize < this.input1.stackSize || input1.stackSize < this.input2.stackSize) {
                     return false;
                 }
             } else {

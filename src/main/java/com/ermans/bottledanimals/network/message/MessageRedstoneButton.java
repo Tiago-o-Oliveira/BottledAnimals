@@ -56,7 +56,8 @@ public class MessageRedstoneButton implements IMessage{
             if (!(entity instanceof TileBottledAnimals)
                     || !(player.openContainer instanceof ContainerTile)
                     || ((ContainerTile) player.openContainer).baseTile != entity
-                    || !((TileBottledAnimals) entity).canPlayerAccess(player)) {
+                    || !((TileBottledAnimals) entity).canPlayerAccess(player)
+                    || !((TileBottledAnimals) entity).hasRedstoneControl()) {
                 return null;
             }
             ((TileBottledAnimals) entity).setControl(modes[message.state]);

@@ -1,5 +1,6 @@
 package com.ermans.bottledanimals.block.machine;
 
+import cofh.api.tileentity.IRedstoneControl;
 import com.ermans.bottledanimals.integration.ThermalExpansionAugments;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.inventory.ISidedInventory;
@@ -73,13 +74,19 @@ public abstract class TileInventory extends TileReconfigurable implements ISided
         if (fromStack == null) {
             return null;
         }
+        boolean hadRedstoneCircuit = isAugmentSlot(slot) && hasAugment(ThermalExpansionAugments.REDSTONE_CIRCUIT);
+        ItemStack result;
         if (fromStack.stackSize <= amount) {
             this.inventory[slot] = null;
-            return fromStack;
+            result = fromStack;
+        } else {
+            result = fromStack.copy();
+            result.stackSize = amount;
+            fromStack.stackSize -= amount;
         }
-        ItemStack result = fromStack.copy();
-        result.stackSize = amount;
-        fromStack.stackSize -= amount;
+        if (isAugmentSlot(slot)) {
+            onAugmentSlotChanged(hadRedstoneCircuit);
+        }
         return result;
     }
 
@@ -90,10 +97,24 @@ public abstract class TileInventory extends TileReconfigurable implements ISided
 
     @Override
     public void setInventorySlotContents(int slot, ItemStack contents) {
+        boolean hadRedstoneCircuit = isAugmentSlot(slot) && hasAugment(ThermalExpansionAugments.REDSTONE_CIRCUIT);
         if (isAugmentSlot(slot) && contents != null && contents.stackSize > 1) {
             contents.stackSize = 1;
         }
         this.inventory[slot] = contents;
+        if (isAugmentSlot(slot)) {
+            onAugmentSlotChanged(hadRedstoneCircuit);
+        }
+    }
+
+    protected void onAugmentSlotChanged(boolean hadRedstoneCircuit) {
+        if (hadRedstoneCircuit && !hasAugment(ThermalExpansionAugments.REDSTONE_CIRCUIT)
+                && this.rsControlMode != IRedstoneControl.ControlMode.DISABLED) {
+            this.rsControlMode = IRedstoneControl.ControlMode.DISABLED;
+            if (this.worldObj != null && !this.worldObj.isRemote) {
+                markDirty();
+            }
+        }
     }
 
     @Override
@@ -143,6 +164,12 @@ public abstract class TileInventory extends TileReconfigurable implements ISided
                 if ((slot >= 0) && (slot < this.inventory.length)) {
                     this.inventory[slot] = ItemStack.loadItemStackFromNBT(itemStack);
                 }
+            }
+        }
+        if (!hasRedstoneControl() && this.rsControlMode != IRedstoneControl.ControlMode.DISABLED) {
+            this.rsControlMode = IRedstoneControl.ControlMode.DISABLED;
+            if (this.worldObj != null && !this.worldObj.isRemote) {
+                markDirty();
             }
         }
     }
@@ -213,6 +240,11 @@ public abstract class TileInventory extends TileReconfigurable implements ISided
             }
         }
         return true;
+    }
+
+    @Override
+    public boolean hasRedstoneControl() {
+        return hasAugment(ThermalExpansionAugments.REDSTONE_CIRCUIT);
     }
 
     public boolean hasAugment(int metadata) {

@@ -21,6 +21,7 @@ public class ClientProxy extends CommonProxy {
                 IconRegistry.addIcon("IconEnergy", Reference.MOD_ID_LOWERCASE + ":icons/Icon_Energy", paramPre.map);
                 IconRegistry.addIcon("IconEnergyOn", Reference.MOD_ID_LOWERCASE + ":icons/Icon_Energy_On", paramPre.map);
                 IconRegistry.addIcon("IconMachineInfo", Reference.MOD_ID_LOWERCASE + ":icons/Icon_Machine_Info", paramPre.map);
+                IconRegistry.addIcon("IconAugment", Reference.MOD_ID_LOWERCASE + ":icons/Icon_Augment", paramPre.map);
                 IconRegistry.addIcon("IconRedstone", Reference.MOD_ID_LOWERCASE + ":icons/Icon_Redstone", paramPre.map);
                 IconRegistry.addIcon("GeneratorOff", Reference.MOD_ID_LOWERCASE + ":icons/Generator_Off", paramPre.map);
                 IconRegistry.addIcon("GeneratorBalance", Reference.MOD_ID_LOWERCASE + ":icons/Generator_Balance", paramPre.map);

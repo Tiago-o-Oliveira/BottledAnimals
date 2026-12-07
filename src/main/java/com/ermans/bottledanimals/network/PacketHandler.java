@@ -17,6 +17,7 @@ public class PacketHandler {
 
         INSTANCE.registerMessage(MessageRedstoneButton.Handler.class, MessageRedstoneButton.class, 20, Side.SERVER);
         INSTANCE.registerMessage(MessageWirelessFeederButton.Handler.class, MessageWirelessFeederButton.class, 21, Side.SERVER);
+        INSTANCE.registerMessage(MessageAugmentLock.Handler.class, MessageAugmentLock.class, 22, Side.SERVER);
 
 
 

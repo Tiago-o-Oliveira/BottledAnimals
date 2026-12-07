@@ -42,7 +42,14 @@ public abstract class TileBottledAnimals extends TileBase implements IRedstoneCo
     }
 
 
+    public boolean hasRedstoneControl() {
+        return true;
+    }
+
     public boolean hasPassedRedstoneTest() {
+        if (!hasRedstoneControl()) {
+            return true;
+        }
         return (this.rsControlMode.isDisabled()) || (this.isRedstonePowered == this.rsControlMode.getState());
     }
 
